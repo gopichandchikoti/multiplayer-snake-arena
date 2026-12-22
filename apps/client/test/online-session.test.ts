@@ -185,6 +185,15 @@ describe('OnlineSession', () => {
     expect(session.state.get().farewell).toBe('replaced');
   });
 
+  it('leaves a room the server no longer knows, and says why, when the seat could not be resumed', () => {
+    const { session, say } = start();
+    say({ type: 'room', room: { ...ROOM, phase: 'playing' } });
+    say(snapshot());
+    say({ type: 'welcome', playerId: 'new', nick: 'Ada', resume: 'S'.repeat(32), serverTime: 9000, resumed: false });
+    expect(session.state.get()).toMatchObject({ me: { id: 'new' }, room: null, game: null, result: null });
+    expect(session.state.get().notice?.code).toBe('session_expired');
+  });
+
   it('closes the socket and stops listening when disposed', () => {
     const { session, raw, say } = start();
     session.dispose();
