@@ -505,7 +505,8 @@ GET and HEAD are supported; other methods receive 405 with an Allow header.
 
 The standalone HTTP handler sets security headers on its responses, serves fingerprinted assets with immutable caching,
 and uses no-store for JSON. The Vercel Node entrypoint does not serve the static client; Vercel's client service does.
-Headers applied by the Node handler should not be assumed to cover a separately served static frontend.
+There, the `headers` block in [vercel.json](../vercel.json) gives the static client the same policy; keep the two in
+step, and add the public host to `connect-src` if the domain changes. A request target that is not a valid URL gets 400.
 
 ### Client messages
 
@@ -572,6 +573,7 @@ flowchart TD
 | Control-message rate      | 10/second, burst 20                                                                       |
 | Input rate                | 40/second, burst 40; excess inputs dropped                                                |
 | Socket and room caps      | Eight sockets/IP and 200 rooms by default; configurable                                   |
+| Held seats                | One address keeps at most as many dropped seats as it may have sockets                    |
 | Slow readers              | Skip replaceable snapshots above 256 KiB buffered; terminate above 4 MiB                  |
 | Cross-site socket use     | Same-host Origin or explicit allow-list; production rejects a missing Origin by default   |
 | Nickname and invite input | Sanitization, length restrictions, validated invite syntax, React text rendering          |

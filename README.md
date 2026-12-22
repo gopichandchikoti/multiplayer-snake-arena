@@ -158,7 +158,7 @@ Vercel independently assigns service ports through `PORT`.
 | `pnpm typecheck`                       | Check all workspace packages                                  |
 | `pnpm test`                            | Run unit and integration tests                                |
 | `pnpm test:coverage`                   | Run tests with a 90% statements/branches/functions/lines gate |
-| `pnpm e2e`                             | Build and run desktop/mobile Playwright tests on port 5730    |
+| `pnpm e2e`                             | Build and run Playwright tests on port 5730 (or `E2E_PORT`)   |
 | `pnpm load -- --rooms 16 --seconds 40` | Exercise sixteen rooms with eight socket clients each         |
 | `pnpm verify`                          | Lint, formatting, types, coverage tests, and production build |
 
