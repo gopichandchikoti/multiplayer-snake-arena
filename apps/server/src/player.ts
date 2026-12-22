@@ -12,6 +12,8 @@ export interface Player {
   roomCode: string | null;
   disconnectedAt: number | null;
   graceTimer: Timer | null;
+  /** The address whose held-seat allowance this player is using while disconnected. */
+  heldFor: string | null;
   /** Highest input sequence number accepted so far; anything not higher is a duplicate or a replay. */
   lastSeq: number;
   readonly inputBucket: TokenBucket;

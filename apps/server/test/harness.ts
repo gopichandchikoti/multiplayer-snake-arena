@@ -178,7 +178,7 @@ export class Harness {
       },
       options.maxRooms ?? 50,
     );
-    this.hub = new Hub({ clock: this.clock, log: silentLogger, rooms: this.rooms });
+    this.hub = new Hub({ clock: this.clock, log: silentLogger, rooms: this.rooms, maxHeldPerIp: 8 });
     this.sessionDeps = { hub: this.hub, rooms: this.rooms, clock: this.clock, log: silentLogger, stats: this.stats };
   }
 

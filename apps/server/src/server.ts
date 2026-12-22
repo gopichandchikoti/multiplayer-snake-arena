@@ -46,7 +46,14 @@ function buildParts(config: ServerConfig, overrides: Overrides): Parts {
     { clock, log, stats, leaderboard, roundTicks: config.roundTicks, random32: () => randomInt(0, 2 ** 32) },
     config.maxRooms,
   );
-  return { clock, log, stats, leaderboard, rooms, hub: new Hub({ clock, log, rooms }) };
+  return {
+    clock,
+    log,
+    stats,
+    leaderboard,
+    rooms,
+    hub: new Hub({ clock, log, rooms, maxHeldPerIp: config.maxConnectionsPerIp }),
+  };
 }
 
 function listen(server: Server, config: ServerConfig): Promise<{ host: string; port: number }> {

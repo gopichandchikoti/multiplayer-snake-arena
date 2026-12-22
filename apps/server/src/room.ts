@@ -160,6 +160,7 @@ export class GameRoom {
   onReconnect(player: Player): void {
     this.expiry?.cancel();
     this.broadcastView();
+    this.reviewCountdown();
     if (this.phase === 'playing' && this.match) send(player.conn, this.match.snapshotMessage());
   }
 

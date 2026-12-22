@@ -135,7 +135,20 @@ export class OnlineSession {
   private onWelcome(msg: Extract<ServerMsg, { type: 'welcome' }>): void {
     this.state.update((s) => ({ ...s, me: { id: msg.playerId, nick: msg.nick }, farewell: null }));
     if (msg.resumed) this.state.get().game?.onReconnected();
+    else this.forgetRoom();
     this.joinInvited(msg.resumed);
+  }
+
+  /** A fresh greeting means the server gave our seat up (or restarted): the room on screen no longer exists for us. */
+  private forgetRoom(): void {
+    if (!this.state.get().room) return;
+    this.dropMatch();
+    this.state.update((s) => ({
+      ...s,
+      room: null,
+      result: null,
+      notice: { code: 'session_expired', message: 'The connection was lost for too long, so you have left the room.' },
+    }));
   }
 
   private onSnapshot(msg: Extract<ServerMsg, { type: 'snapshot' }>): void {

@@ -1,7 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
 /** E2E runs the production bundle in production mode on its own port, so it never touches a dev server. */
-const PORT = 5730;
+const PORT = Number(process.env.E2E_PORT ?? 5730);
 
 export default defineConfig({
   testDir: 'e2e',
@@ -22,7 +22,7 @@ export default defineConfig({
     url: `http://127.0.0.1:${String(PORT)}/readyz`,
     reuseExistingServer: false,
     timeout: 30_000,
-    env: { PORT: String(PORT), HOST: '127.0.0.1', NODE_ENV: 'production', ROUND_TICKS: '150', LOG_LEVEL: 'warn' },
+    env: { PORT: String(PORT), HOST: '127.0.0.1', NODE_ENV: 'production', ROUND_TICKS: '450', LOG_LEVEL: 'warn' },
   },
   projects: [
     {
