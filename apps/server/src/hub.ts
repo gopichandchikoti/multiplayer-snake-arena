@@ -5,7 +5,7 @@ import { type Connection, send } from './connection';
 import type { Logger } from './logger';
 import type { Player } from './player';
 import type { RoomManager } from './roomManager';
-import { TokenBucket } from './security';
+import { IpLimiter, TokenBucket } from './security';
 
 type Hello = Extract<ClientMsg, { type: 'hello' }>;
 
@@ -13,6 +13,8 @@ export interface HubDeps {
   clock: Clock;
   log: Logger;
   rooms: RoomManager;
+  /** How many seats one address may keep reserved for dropped players at the same time. */
+  maxHeldPerIp: number;
 }
 
 const id = (bytes: number): string => randomBytes(bytes).toString('base64url');
@@ -25,7 +27,11 @@ export class Hub {
   private readonly players = new Map<string, Player>();
   private readonly byResume = new Map<string, Player>();
 
-  constructor(private readonly deps: HubDeps) {}
+  private readonly held: IpLimiter;
+
+  constructor(private readonly deps: HubDeps) {
+    this.held = new IpLimiter(deps.maxHeldPerIp);
+  }
 
   playerCount(): number {
     return this.players.size;
@@ -56,7 +62,10 @@ export class Hub {
     return { player, resumed: false };
   }
 
-  /** The socket closed. The seat is kept for the grace period so a flaky connection can come back. */
+  /**
+   * The socket closed. The seat is kept for the grace period so a flaky connection can come back, up to a cap
+   * per address: otherwise connecting, creating a room and leaving in a loop would fill the server.
+   */
   disconnect(player: Player, conn: Connection): void {
     if (player.conn !== conn) return;
     player.conn = null;
@@ -64,6 +73,11 @@ export class Hub {
     this.deps.log.info('player_disconnected', { player: player.id, room: player.roomCode });
     this.deps.rooms.find(player.roomCode ?? '')?.onDisconnect();
     player.graceTimer?.cancel();
+    if (!this.held.acquire(conn.ip)) {
+      this.expire(player);
+      return;
+    }
+    player.heldFor = conn.ip;
     player.graceTimer = this.deps.clock.after(RECONNECT_GRACE_SECONDS * 1000, () => {
       this.expire(player);
     });
@@ -87,6 +101,7 @@ export class Hub {
       roomCode: null,
       disconnectedAt: null,
       graceTimer: null,
+      heldFor: null,
       lastSeq: 0,
       inputBucket: new TokenBucket(40, 40, clock),
       controlBucket: new TokenBucket(10, 20, clock),
@@ -103,6 +118,7 @@ export class Hub {
     }
     player.graceTimer?.cancel();
     player.graceTimer = null;
+    this.releaseHold(player);
     player.conn = conn;
     player.disconnectedAt = null;
     send(conn, {
@@ -117,7 +133,13 @@ export class Hub {
     this.deps.log.info('player_resumed', { player: player.id, room: player.roomCode });
   }
 
+  private releaseHold(player: Player): void {
+    if (player.heldFor !== null) this.held.release(player.heldFor);
+    player.heldFor = null;
+  }
+
   private expire(player: Player): void {
+    this.releaseHold(player);
     this.deps.rooms.find(player.roomCode ?? '')?.leave(player);
     this.players.delete(player.id);
     this.byResume.delete(player.resume);

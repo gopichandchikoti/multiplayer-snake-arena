@@ -5,6 +5,7 @@ import { WebSocket, WebSocketServer, type RawData } from 'ws';
 import type { Clock } from './clock';
 import type { ServerConfig } from './config';
 import { type Connection, send } from './connection';
+import { requestPath } from './http';
 import type { Logger } from './logger';
 import { parseClientMessage } from './parse';
 import { type IpLimiter, isOriginAllowed } from './security';
@@ -75,7 +76,8 @@ export interface Gateway {
 
 /** Why an upgrade request was turned away, or null when it may proceed. */
 function admission(req: IncomingMessage, ip: string, deps: GatewayDeps): string | null {
-  const path = new URL(req.url ?? '/', 'http://localhost').pathname;
+  const path = requestPath(req.url);
+  if (path === null) return '400 Bad Request';
   if (path !== '/ws') return '404 Not Found';
   if (!isOriginAllowed(req.headers.origin, req.headers.host, deps.config)) {
     deps.log.warn('ws_origin_refused', { origin: req.headers.origin ?? null, ip });
@@ -123,7 +125,6 @@ function accept(ws: WebSocket, ip: string, deps: GatewayDeps, alive: WeakMap<Web
   ws.on('close', () => {
     hello.cancel();
     session.closed();
-    deps.limiter.release(ip);
     deps.stats.counters.connectionsClosed += 1;
   });
 }
@@ -141,6 +142,10 @@ export function attachGateway(server: Server, deps: GatewayDeps): Gateway {
       refuse(socket, refusal);
       return;
     }
+    // The slot follows the TCP socket, so a handshake that ws itself turns down gives it back too.
+    socket.once('close', () => {
+      deps.limiter.release(ip);
+    });
     wss.handleUpgrade(req, socket, head, (ws) => {
       accept(ws, ip, deps, alive);
     });

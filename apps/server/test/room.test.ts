@@ -300,6 +300,36 @@ describe('leaving and dropping out of a match', () => {
     expect(tooLate?.room).toBeNull();
   });
 
+  it('starts the countdown again when a ready player drops in the lobby and comes back', () => {
+    const h = new Harness();
+    const { players } = h.lobby(2);
+    for (const p of players) p.send({ type: 'ready', ready: true });
+    expect(players[0]?.room?.phase).toBe('countdown');
+    players[1]?.drop();
+    expect(players[0]?.room?.phase).toBe('lobby');
+    const back = players[1]?.comeBack();
+    expect(back?.room?.phase).toBe('countdown');
+    h.clock.advance(3000);
+    expect(back?.room?.phase).toBe('playing');
+  });
+
+  it('stops one address from filling the server with rooms it has already walked away from', () => {
+    const h = new Harness({ maxRooms: 20 });
+    for (let i = 0; i < 40; i++) {
+      const p = h.player('Flood');
+      p.send({ type: 'create_room', visibility: 'private', theme: 'kiln' });
+      p.drop();
+    }
+    expect(h.rooms.count()).toBe(8);
+    expect(h.hub.playerCount()).toBe(8);
+    h.clock.advance(15_001);
+    expect(h.rooms.count()).toBe(0);
+    // The held seats are handed back, so an ordinary dropped player can still return afterwards.
+    const p = h.player('Ada');
+    p.drop();
+    expect(p.comeBack().welcome.resumed).toBe(true);
+  });
+
   it('replaces a still-open older connection when the same player resumes', () => {
     const h = new Harness();
     const { players } = h.lobby(2);

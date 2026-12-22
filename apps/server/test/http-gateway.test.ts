@@ -70,6 +70,26 @@ function rawGet(path: string): Promise<{ status: number; body: string }> {
   });
 }
 
+const VALID_KEY = 'dGhlIHNhbXBsZSBub25jZQ==';
+
+/** Sends a hand-written upgrade request and resolves with the HTTP status once the server closes the socket. */
+function rawUpgrade(path: string, key: string): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const socket = connect(port, '127.0.0.1', () => {
+      socket.write(
+        `GET ${path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n` +
+          `Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ${key}\r\n\r\n`,
+      );
+    });
+    let data = '';
+    socket.on('data', (chunk) => (data += String(chunk)));
+    socket.on('close', () => {
+      resolve(Number(/HTTP\/1.1 (\d+)/.exec(data)?.[1]));
+    });
+    socket.on('error', reject);
+  });
+}
+
 describe('HTTP', () => {
   it('initializes once when the platform owns the listener, with HTTP and sockets sharing rooms', async () => {
     server = createGameServer(loadConfig({ PORT: '0' }), { clock, log: silentLogger });
@@ -168,6 +188,21 @@ describe('WebSocket admission', () => {
     await boot();
     const socket = new TestSocket(`ws://127.0.0.1:${String(port)}/other`);
     await expect(socket.opened()).rejects.toThrow('404');
+  });
+
+  it('survives request targets that are not valid URLs, over HTTP and on upgrade', async () => {
+    await boot();
+    expect((await rawGet('//')).status).toBe(400);
+    expect(await rawUpgrade('//', VALID_KEY)).toBe(400);
+    expect((await fetch(url('/healthz'))).status).toBe(200);
+  });
+
+  it('gives the connection slot back when the WebSocket handshake itself is malformed', async () => {
+    await boot({ MAX_CONNECTIONS_PER_IP: '2' });
+    for (let i = 0; i < 4; i++) expect(await rawUpgrade('/ws', 'bad')).toBe(400);
+    await open();
+    await open();
+    await expect(open()).rejects.toThrow('429');
   });
 
   it('caps connections per address', async () => {

@@ -2,6 +2,7 @@ import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import type { IncomingMessage, RequestListener, ServerResponse } from 'node:http';
 import { extname, join, normalize, resolve, sep } from 'node:path';
+import { pipeline } from 'node:stream/promises';
 import type { Leaderboard } from './leaderboard';
 import type { RoomManager } from './roomManager';
 import type { Stats } from './stats';
@@ -66,6 +67,15 @@ function json(res: ServerResponse, status: number, body: unknown, headers: Recor
   res.end(JSON.stringify(body));
 }
 
+/** The path of a request target, or null when it is not a valid URL: a bare `//` makes `new URL` throw. */
+export function requestPath(target: string | undefined): string | null {
+  try {
+    return new URL(target ?? '/', 'http://localhost').pathname;
+  } catch {
+    return null;
+  }
+}
+
 /** Maps a URL path onto a file under `root`, or null if it would escape it. */
 export function resolveStaticPath(root: string, urlPath: string): string | null {
   let decoded: string;
@@ -94,14 +104,18 @@ async function fileFor(root: string, urlPath: string): Promise<string | null> {
   return null;
 }
 
+interface StaticRequest {
+  root: string;
+  path: string;
+  req: IncomingMessage;
+}
+
 async function serveStatic(
-  root: string,
-  req: IncomingMessage,
+  { root, path, req }: StaticRequest,
   res: ServerResponse,
   headers: Record<string, string>,
 ): Promise<void> {
-  const urlPath = new URL(req.url ?? '/', 'http://localhost').pathname;
-  const file = await fileFor(root, urlPath);
+  const file = await fileFor(root, path);
   if (!file) return json(res, 404, { error: 'not_found' }, headers);
   const immutable = file.includes(`${sep}assets${sep}`);
   res.writeHead(200, {
@@ -110,7 +124,8 @@ async function serveStatic(
     'Cache-Control': immutable ? 'public, max-age=31536000, immutable' : 'no-cache',
   });
   if (req.method === 'HEAD') return void res.end();
-  createReadStream(file).pipe(res);
+  // Unlike pipe(), pipeline() closes the file when the visitor leaves early and reports read errors to the caller.
+  await pipeline(createReadStream(file), res);
 }
 
 function api(path: string, deps: HttpDeps, res: ServerResponse, headers: Record<string, string>): boolean {
@@ -151,11 +166,12 @@ export function createHttpHandler(deps: HttpDeps): RequestListener {
       res.setHeader('Allow', 'GET, HEAD');
       return json(res, 405, { error: 'method_not_allowed' }, headers);
     }
-    const path = new URL(req.url ?? '/', 'http://localhost').pathname;
+    const path = requestPath(req.url);
+    if (path === null) return json(res, 400, { error: 'bad_request' }, headers);
     if (api(path, deps, res, headers)) return;
     if (!deps.staticDir || path.startsWith('/api/') || path === '/ws')
       return json(res, 404, { error: 'not_found' }, headers);
-    serveStatic(deps.staticDir, req, res, headers).catch(() => {
+    serveStatic({ root: deps.staticDir, path, req }, res, headers).catch(() => {
       if (!res.headersSent) json(res, 500, { error: 'internal_error' }, headers);
       else res.destroy();
     });
