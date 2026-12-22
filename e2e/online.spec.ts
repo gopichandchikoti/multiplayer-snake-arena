@@ -1,12 +1,14 @@
 import { expect, test } from '@playwright/test';
-import { ARENA, arenaLooksDrawn, createRoom, joinRoom, newPlayer } from './helpers';
+import { ARENA, createRoom, joinRoom, keepCircling, newPlayer } from './helpers';
 
 test('online: two browsers create, join, ready up, play and see the same result; a third watches', async ({
   browser,
 }) => {
   const ctxA = await browser.newContext();
-  const ctxB = await browser.newContext();
-  const ctxC = await browser.newContext();
+  // Only the first browser is photographed; small windows keep the other two cheap to draw.
+  const small = { viewport: { width: 640, height: 480 } };
+  const ctxB = await browser.newContext(small);
+  const ctxC = await browser.newContext(small);
   const a = await newPlayer(ctxA, 'Ada');
   const b = await newPlayer(ctxB, 'Bo');
   const c = await newPlayer(ctxC, 'Cy');
@@ -20,22 +22,24 @@ test('online: two browsers create, join, ready up, play and see the same result;
 
   await joinRoom(c.page, code, true);
   await expect(a.page.getByText('1 watching')).toBeVisible();
+  const stopCircling = await Promise.all([a, b].map((p) => keepCircling(p.page)));
   await a.page.getByRole('button', { name: 'Ready', exact: true }).click();
   await expect(b.page.getByRole('list', { name: /Players/ })).toContainText('Ada');
   await b.page.getByRole('button', { name: 'Ready', exact: true }).click();
   await expect(a.page.getByText(/Starting in/)).toBeVisible();
 
-  await expect(a.page.locator(ARENA)).toBeVisible({ timeout: 15_000 });
-  await a.page.waitForTimeout(700);
-  // Checked first: the snakes coast into walls within about four seconds.
-  expect(await arenaLooksDrawn(a.page)).toBe(true);
+  // The server runs this round in real time and software rendering is slow, so each browser is checked on its own
+  // schedule instead of one after another: by the third check in a row the round could already be over.
+  // What the shared renderer paints is checked in the practice tests, where the clock can be stopped.
+  const watching = c.page.locator('main.game').getByText('Watching', { exact: true });
+  await Promise.all([
+    expect(a.page.locator(`${ARENA} canvas`)).toBeVisible({ timeout: 20_000 }),
+    expect(a.page.getByLabel(/Network quality/)).toBeVisible({ timeout: 20_000 }),
+    expect(b.page.locator(ARENA)).toBeVisible({ timeout: 20_000 }),
+    expect(watching).toBeVisible({ timeout: 20_000 }),
+  ]);
   await a.page.screenshot({ path: 'docs/screenshots/e2e-online-game.png' });
-  await expect(b.page.locator(ARENA)).toBeVisible();
-  await expect(c.page.locator(ARENA)).toBeVisible({ timeout: 15_000 });
-  await expect(c.page.getByText('Watching')).toBeVisible();
-  await expect(a.page.getByLabel(/Network quality/)).toBeVisible({ timeout: 10_000 });
-  await a.page.keyboard.press('ArrowDown');
-  await b.page.keyboard.press('ArrowUp');
+  await Promise.all(stopCircling.map((stop) => stop()));
 
   for (const p of [a, b]) await expect(p.page.locator('#summary-title')).toBeVisible({ timeout: 40_000 });
   const headlineA = await a.page.locator('#summary-title').textContent();

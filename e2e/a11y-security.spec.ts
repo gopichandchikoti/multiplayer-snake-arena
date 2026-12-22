@@ -51,7 +51,7 @@ test('accessibility: the whole practice flow works with the keyboard alone', asy
   await page.getByRole('button', { name: 'Start practice' }).focus();
   await page.keyboard.press('Enter');
   await expect(page.getByText('Get ready to steer')).toBeVisible();
-  await page.waitForTimeout(3600);
+  await expect(page.getByText('Get ready to steer')).toBeHidden();
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Escape');
   await expect(page.getByRole('timer')).toBeVisible();
@@ -79,8 +79,8 @@ test('accessibility: reduced motion removes animation and the setting is honoure
   await page.goto('/');
   await page.getByRole('button', { name: 'Practice against bots' }).click();
   await page.getByRole('button', { name: 'Start practice' }).click();
-  const duration = await page.locator('.overlay__count').evaluate((el) => getComputedStyle(el).animationDuration);
-  expect(Number.parseFloat(duration)).toBeLessThan(0.01);
+  // The number is replaced every second, so the style is read by a retrying assertion. 0.001ms is 1e-06s.
+  await expect(page.locator('.overlay__count')).toHaveCSS('animation-duration', '1e-06s');
   await context.close();
 });
 
@@ -135,9 +135,10 @@ test('security: strict headers, no framing, and markup in names is only ever tex
 test('security: a page on another origin cannot open a game socket, and unknown paths are 404', async ({
   page,
   request,
+  baseURL,
 }) => {
-  const host = new URL(page.url() === 'about:blank' ? 'http://127.0.0.1:5730' : page.url()).host;
-  await page.goto('http://localhost:5730/');
+  const { host, port } = new URL(baseURL ?? '');
+  await page.goto(`http://localhost:${port}/`);
   const outcome = await page.evaluate(
     (target) =>
       new Promise<string>((resolve) => {
